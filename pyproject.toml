@@ -1,0 +1,29 @@
+[project]
+name = "ticket-router"
+version = "0.1.0"
+description = "Детерминированная обработка заявок компьютерного сервиса"
+readme = "README.md"
+requires-python = ">=3.11,<4.0"
+dependencies = [
+    "langgraph (>=1.0,<2.0)",
+    "langgraph-checkpoint-sqlite (>=3.0,<4.0)",
+    "langchain-core (>=1.9,<2.0)",
+    "langchain-openai (>=1.0,<2.0)",
+    "langsmith (>=0.4,<1.0)",
+    "openai (>=2.0,<4.0)",
+    "pydantic (>=2.11,<3.0)",
+    "python-dotenv (>=1.1,<2.0)",
+]
+
+[dependency-groups]
+test = ["httpx (>=0.28,<1.0)"]
+
+[project.scripts]
+ticket-router = "ticket_router.cli:main"
+
+[tool.poetry]
+include = [{path = "data/*.csv", format = ["sdist", "wheel"]}]
+
+[build-system]
+requires = ["poetry-core>=2.0,<3.0"]
+build-backend = "poetry.core.masonry.api"

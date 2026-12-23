@@ -1,0 +1,26 @@
+TicketRouter — проверка диалога с тестовыми ответами OpenAI
+Спаны LangSmith SDK перехвачены локально.
+
+test_clarification_then_create_ticket (test_workflow.WorkflowTest.test_clarification_then_create_ticket) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.227s
+
+OK
+LangSmith SDK | trace_id=01a2a3ae-6c8d-74e5-9774-9dea91bb9abc | tools=extract_request
+LangSmith SDK | trace_id=01a2a3ae-6cf9-73e2-9580-265143a82d63 | tools=extract_request, lookup_price, save_ticket, render_response
+INFO:ticket_router.llm_tools:tool=extract_request draft=False
+INFO:ticket_router.graph:node=validate route=reject errors=1
+INFO:ticket_router.llm_tools:tool=extract_request draft=True
+INFO:ticket_router.graph:node=validate route=classify errors=0
+INFO:ticket_router.database:tool=lookup_price
+INFO:ticket_router.database:tool=save_ticket
+INFO:ticket_router.graph:node=persist ticket_id=1 status=accepted
+INFO:ticket_router.llm_tools:tool=render_response
+Для регистрации заявки нужны уточнения.
+• укажите адрес обслуживания
+Мы зарегистрировали вашу заявку.
+Номер заявки: #1
+Отдел: Сетевой отдел
+Стоимость за единицу тарифа (услуга): 1200,00 ₽
+Срок: 24 часа

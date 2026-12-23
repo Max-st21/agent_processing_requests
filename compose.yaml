@@ -1,0 +1,9 @@
+services:
+  ticket-router:
+    build: .
+    env_file: .env
+    volumes:
+      - ticket-data:/app/var
+
+volumes:
+  ticket-data:
