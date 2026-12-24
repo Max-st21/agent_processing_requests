@@ -1,14 +1,14 @@
-TicketRouter — проверка диалога с тестовыми ответами OpenAI
-Спаны LangSmith SDK перехвачены локально.
+TicketRouter — проверка диалога с тестовыми ответами DeepSeek
+Спаны Langfuse SDK перехвачены локально.
 
 test_clarification_then_create_ticket (test_workflow.WorkflowTest.test_clarification_then_create_ticket) ... ok
 
 ----------------------------------------------------------------------
-Ran 1 test in 0.227s
+Ran 1 test in 2.977s
 
 OK
-LangSmith SDK | trace_id=01a2a3ae-6c8d-74e5-9774-9dea91bb9abc | tools=extract_request
-LangSmith SDK | trace_id=01a2a3ae-6cf9-73e2-9580-265143a82d63 | tools=extract_request, lookup_price, save_ticket, render_response
+Langfuse SDK | trace_id=196a79c5c8a9fe5351ccb860707c742a | tools=extract_request | generations=1
+Langfuse SDK | trace_id=7421976794097e8a3214fbf0e100757e | tools=extract_request, lookup_price, save_ticket, render_response | generations=2
 INFO:ticket_router.llm_tools:tool=extract_request draft=False
 INFO:ticket_router.graph:node=validate route=reject errors=1
 INFO:ticket_router.llm_tools:tool=extract_request draft=True

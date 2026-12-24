@@ -4,16 +4,20 @@ import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
-from unittest.mock import patch
+from typing import Any
 
 import httpx
-from langchain_openai import ChatOpenAI
-from langgraph.checkpoint.sqlite import SqliteSaver
-from langsmith import Client, tracing_context
+from langfuse import Langfuse
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
+from ticket_router.cli import emit, process_request
 from ticket_router.database import TicketStore
-from ticket_router.graph import build_graph
 from ticket_router.llm_tools import LLMTools
+from ticket_router.model import build_chat_model
+
+TRACE_NAME = "TicketRouter"
+SESSION = "demo"
 
 
 class WorkflowTest(unittest.TestCase):
@@ -34,19 +38,22 @@ class WorkflowTest(unittest.TestCase):
         def answer(request: httpx.Request) -> httpx.Response:
             payload = json.loads(request.content)
             self.assertEqual(request.url.path, "/v1/chat/completions")
-            self.assertEqual(payload["response_format"]["type"], "json_schema")
+            self.assertEqual(payload["response_format"], {"type": "json_object"})
+            self.assertEqual(payload["thinking"], {"type": "disabled"})
+            self.assertIn("json", payload["messages"][0]["content"].lower())
             index = len(model_calls)
             model_calls.append(payload)
             return httpx.Response(200, json={
                 "id": f"chatcmpl-test-{index}",
                 "object": "chat.completion",
                 "created": 0,
-                "model": "gpt-4o-mini",
+                "model": "deepseek-flash",
                 "choices": [{
                     "index": 0,
                     "message": {"role": "assistant", "content": json.dumps(model_outputs[index])},
                     "finish_reason": "stop",
                 }],
+                "usage": {"prompt_tokens": 12, "completion_tokens": 8, "total_tokens": 20},
             })
 
         with tempfile.TemporaryDirectory() as scratch, httpx.Client(
@@ -55,40 +62,46 @@ class WorkflowTest(unittest.TestCase):
             path = Path(scratch) / "tickets.sqlite3"
             store = TicketStore(path)
             store.initialize()
-            model = ChatOpenAI(
-                model="gpt-4o-mini",
+            model = build_chat_model(
                 api_key="test-key",
                 base_url="http://localhost/v1",
                 http_client=transport,
-                max_retries=0,
-                http_socket_options=(),
             )
             llm = LLMTools(model, store.catalog())
-            client = Client(api_url="http://localhost:1", auto_batch_tracing=False)
-            config = {"configurable": {"thread_id": "demo"}, "run_name": "TicketRouter"}
-            with (
-                patch.object(Client, "create_run") as spans,
-                patch.object(Client, "update_run"),
-                tracing_context(enabled=True, project_name="ticket-router-demo", client=client),
-                self.assertLogs("ticket_router", level="INFO") as journal,
-            ):
-                with SqliteSaver.from_conn_string(str(path)) as checkpoint:
-                    first = build_graph(store, llm, checkpoint).invoke(
-                        {"raw_text": "Срочно нужно настроить Wi-Fi-роутер", "reset_draft": False},
-                        config,
-                    )
+            exporter = InMemorySpanExporter()
+            client = Langfuse(
+                public_key="pk-lf-test",
+                secret_key="sk-lf-test",
+                base_url="http://localhost:1",
+                tracer_provider=TracerProvider(),
+                span_exporter=exporter,
+                flush_at=1,
+                flush_interval=1,
+            )
+            with self.assertLogs("ticket_router", level="INFO") as journal:
+                first = process_request(
+                    "Срочно нужно настроить Wi-Fi-роутер",
+                    SESSION,
+                    reset_draft=False,
+                    store=store,
+                    llm=llm,
+                    client=client,
+                )
                 self.assertFalse(first["valid"])
                 self.assertIsNone(first["ticket_id"])
                 self.assertEqual(len(model_calls), 1)
                 with closing(sqlite3.connect(path)) as conn:
                     self.assertEqual(conn.execute("SELECT count(*) FROM tickets").fetchone(), (0,))
 
-                # A new graph and connection must recover the draft after restart.
-                with SqliteSaver.from_conn_string(str(path)) as checkpoint:
-                    second = build_graph(store, llm, checkpoint).invoke(
-                        {"raw_text": "Адрес: Москва, ул. Лесная, д. 7", "reset_draft": False},
-                        config,
-                    )
+                # Граф и соединение создаются заново: черновик должен восстановиться из SQLite.
+                second = process_request(
+                    "Адрес: Москва, ул. Лесная, д. 7",
+                    SESSION,
+                    reset_draft=False,
+                    store=store,
+                    llm=llm,
+                    client=client,
+                )
                 self.assertTrue(second["valid"])
                 self.assertEqual(second["ticket_id"], 1)
                 self.assertEqual(len(model_calls), 3)
@@ -104,23 +117,35 @@ class WorkflowTest(unittest.TestCase):
                     "SELECT id, product_id, status, total_kopecks, deadline FROM tickets"
                 ).fetchall(), [(1, 44, "accepted", 120000, "24 часа")])
 
-            runs = [call.kwargs for call in spans.call_args_list]
-            roots = [run for run in runs if run.get("name") == "TicketRouter"]
+            client.flush()
+            spans = exporter.get_finished_spans()
+            client.shutdown()
+
+            def kind(span: Any) -> str | None:
+                return (span.attributes or {}).get("langfuse.observation.type")
+
+            roots = [span for span in spans if span.name == TRACE_NAME and span.parent is None]
             self.assertEqual(len(roots), 2)
             expected = [
                 ["extract_request"],
                 ["extract_request", "lookup_price", "save_ticket", "render_response"],
             ]
             for root, tools in zip(roots, expected, strict=True):
-                names = [
-                    run["name"] for run in runs
-                    if run.get("trace_id") == root["id"] and run["run_type"] == "tool"
-                ]
+                self.assertEqual(kind(root), "agent")
+                self.assertEqual(root.attributes["langfuse.trace.name"], TRACE_NAME)
+                self.assertEqual(root.attributes["session.id"], SESSION)
+                trace_spans = [s for s in spans if s.context.trace_id == root.context.trace_id]
+                names = [s.name for s in trace_spans if kind(s) == "tool"]
                 self.assertCountEqual(names, tools)
-                print(f"LangSmith SDK | trace_id={root['id']} | tools={', '.join(names)}")
+                generations = [s for s in trace_spans if kind(s) == "generation"]
+                self.assertGreaterEqual(len(generations), 1)
+                print(
+                    f"Langfuse SDK | trace_id={root.context.trace_id:032x}"
+                    f" | tools={', '.join(names)} | generations={len(generations)}"
+                )
             print("\n".join(journal.output))
-            print(first["response"])
-            print(second["response"])
+            emit(first["response"])
+            emit(second["response"])
 
 
 if __name__ == "__main__":

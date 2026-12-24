@@ -5,7 +5,7 @@ from contextlib import closing
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-from langsmith import traceable
+from langfuse import observe
 
 from .models import COEFFICIENTS, DEPARTMENTS, PriceInfo, Ticket
 
@@ -129,7 +129,7 @@ class TicketStore:
             )
             return {product_id: (title, category) for product_id, title, category in rows}
 
-    @traceable(name="lookup_price", run_type="tool")
+    @observe(name="lookup_price", as_type="tool")
     def lookup_price(self, work_type: int, urgency: str) -> PriceInfo:
         logger.info("tool=lookup_price")
         with closing(self.connect()) as connection:
@@ -149,7 +149,7 @@ class TicketStore:
             "unit": row[1],
         }
 
-    @traceable(name="save_ticket", run_type="tool")
+    @observe(name="save_ticket", as_type="tool")
     def save_ticket(self, ticket: Ticket) -> int:
         logger.info("tool=save_ticket")
         price = ticket["price"]
